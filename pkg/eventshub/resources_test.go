@@ -21,8 +21,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"knative.dev/reconciler-test/pkg/environment"
 )
@@ -32,29 +33,32 @@ func TestInstallFailureIsolation(t *testing.T) {
 	if os.Getenv(childEnv) == "1" {
 		t.Run("failed-install", func(t *testing.T) {
 			t.Parallel()
-			t.Cleanup(func() { t.Log("install cleanup completed") })
+			t.Cleanup(func() {
+				t.Log("install cleanup completed")
+			})
+
 			ctx := environment.ContextWith(context.Background(), &environment.MagicEnvironment{})
 			Install("hub", func(context.Context, map[string]string) error {
 				return errors.New("injected eventshub option failure")
 			})(ctx, t)
 			t.Error("install continued after failure")
 		})
-		t.Run("unaffected", func(t *testing.T) { t.Parallel(); t.Log("unaffected test completed") })
+		t.Run("unaffected", func(t *testing.T) {
+			t.Parallel()
+			t.Log("unaffected test completed")
+		})
 		return
 	}
+
 	cmd := exec.Command(os.Args[0], "-test.run=^TestInstallFailureIsolation$", "-test.v")
 	cmd.Env = append(os.Environ(), childEnv+"=1")
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-		t.Fatalf("expected ordinary test failure, got %v:\n%s", err, output)
-	}
-	for _, marker := range []string{"injected eventshub option failure", "install cleanup completed", "--- PASS: TestInstallFailureIsolation/unaffected"} {
-		if !strings.Contains(string(output), marker) {
-			t.Errorf("missing %q in output:\n%s", marker, output)
-		}
-	}
-	if strings.Contains(string(output), "install continued after failure") {
-		t.Fatalf("install continued:\n%s", output)
-	}
+	require.ErrorAs(t, err, &exitErr, "%s", output)
+	require.Equal(t, 1, exitErr.ExitCode(), "%s", output)
+
+	require.Contains(t, string(output), "injected eventshub option failure")
+	require.Contains(t, string(output), "install cleanup completed")
+	require.Contains(t, string(output), "--- PASS: TestInstallFailureIsolation/unaffected")
+	require.NotContains(t, string(output), "install continued after failure")
 }
