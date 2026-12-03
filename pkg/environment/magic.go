@@ -155,8 +155,9 @@ func WithPollTimings(interval, timeout time.Duration) EnvOpts {
 	}
 }
 
-// Managed enables auto-lifecycle management of the environment. Including
-// registration of following opts:
+// Managed enables auto-lifecycle management of the environment. Place it before
+// options that can fail so initialization failures are reported to t.
+// It registers the following opts:
 //   - Cleanup,
 //   - WithTestLogger.
 func Managed(t feature.T) EnvOpts {
@@ -200,15 +201,17 @@ func (mr *MagicGlobalEnvironment) Environment(opts ...EnvOpts) (context.Context,
 
 	ctx := ContextWith(mr.c, env)
 	ctx = ContextWithPollTimings(ctx, *pollInterval, *pollTimeout)
+	env.c = ctx
 
 	for _, opt := range opts {
 		if nctx, err := opt(ctx, env); err != nil {
-			logging.FromContext(ctx).Fatal(err)
+			env.failInitialization(err)
+			return ctx, env
 		} else {
 			ctx = nctx
+			env.c = ctx
 		}
 	}
-	env.c = ctx
 
 	log := logging.FromContext(ctx)
 	log.Infof("Environment settings: level %s, state %s, feature %q",
@@ -234,14 +237,18 @@ func (mr *MagicGlobalEnvironment) Environment(opts ...EnvOpts) (context.Context,
 	}
 
 	if err := env.CreateNamespaceIfNeeded(); err != nil {
-		logging.FromContext(ctx).Fatal(err)
+		env.failInitialization(err)
+		return ctx, env
 	}
 
 	for _, in := range GetPostInit(ctx) {
-		ctx, err = in(ctx, env)
+		nctx, err := in(ctx, env)
 		if err != nil {
-			logging.FromContext(ctx).Fatal(err)
+			env.failInitialization(err)
+			return ctx, env
 		}
+		ctx = nctx
+		env.c = ctx
 	}
 
 	env.milestones.Environment(map[string]string{
@@ -252,6 +259,17 @@ func (mr *MagicGlobalEnvironment) Environment(opts ...EnvOpts) (context.Context,
 	})
 
 	return ctx, env
+}
+
+// failInitialization fails only the owning test when lifecycle management is
+// configured. Otherwise preserve the process-wide fatal behavior: Environment
+// has neither an owning test nor an error return through which to report it.
+func (mr *MagicEnvironment) failInitialization(err error) {
+	if mr.managedT != nil {
+		mr.managedT.Fatal(err)
+		return
+	}
+	logging.FromContext(mr.c).Fatal(err)
 }
 
 type postInitKey struct{}
