@@ -106,7 +106,7 @@ func TestEnvironmentInitializationFailureIsolation(t *testing.T) {
 		return
 	}
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestEnvironmentInitializationFailureIsolation$", "-test.v")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.v")
 	cmd.Env = append(os.Environ(), childEnv+"=1")
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
@@ -117,6 +117,6 @@ func TestEnvironmentInitializationFailureIsolation(t *testing.T) {
 		require.Contains(t, string(output), "injected "+phase+" failure")
 		require.Contains(t, string(output), "cleanup completed: "+phase)
 	}
-	require.Contains(t, string(output), "--- PASS: TestEnvironmentInitializationFailureIsolation/unaffected")
+	require.Contains(t, string(output), "--- PASS: "+t.Name()+"/unaffected")
 	require.NotContains(t, string(output), "initialization continued after failure")
 }

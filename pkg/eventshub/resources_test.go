@@ -21,6 +21,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -50,7 +51,7 @@ func TestInstallFailureIsolation(t *testing.T) {
 		return
 	}
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestInstallFailureIsolation$", "-test.v")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.v")
 	cmd.Env = append(os.Environ(), childEnv+"=1")
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
@@ -59,6 +60,6 @@ func TestInstallFailureIsolation(t *testing.T) {
 
 	require.Contains(t, string(output), "injected eventshub option failure")
 	require.Contains(t, string(output), "install cleanup completed")
-	require.Contains(t, string(output), "--- PASS: TestInstallFailureIsolation/unaffected")
+	require.Contains(t, string(output), "--- PASS: "+t.Name()+"/unaffected")
 	require.NotContains(t, string(output), "install continued after failure")
 }
